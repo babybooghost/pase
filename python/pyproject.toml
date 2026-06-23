@@ -3,7 +3,10 @@ name = "pase"
 version = "0.1.0"
 description = "Predictive Anti-Slashing Engine — M1 simulator (non-ML pipeline)"
 requires-python = ">=3.11"
-dependencies = []  # M1 non-ML checkpoint is stdlib-only by design (zero external deps)
+dependencies = []  # the simulator (§6/§7) is stdlib-only by design (zero external deps)
+
+[project.optional-dependencies]
+graph = ["pyarrow>=14", "torch>=2", "torch-geometric>=2.5"]  # graph builder -> PyG HeteroData
 
 [project.scripts]
 pase = "pase.run:main"

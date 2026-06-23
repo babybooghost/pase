@@ -44,10 +44,14 @@ def build_events(g: Graph, res: CascadeResult, fork: int) -> list:
         emit(0, "edge_upsert", id_protocol(e.src), {
             "src": e.src, "dst": e.dst, "edge_type": e.edge_type,
             "weight": _money(e.weight_usd)})
-    for lrt in g.by_type("lrt"):
-        emit(0, "feature_update", "dex", {"id": lrt.id, "features": {
-            "nav": 1.0, "market_price": 1.0, "peg_deviation": 0.0,
-            "dex_liquidity_usd": lrt.features.get("dex_liquidity_usd", 0.0)}})
+    # base feature snapshot: emit every node's numeric §5 features so the log is complete
+    # (drop cascade-internal scratch that isn't a §5 canonical key).
+    drop = {"u_p", "q_p", "leverage"}
+    for nid, node in g.nodes.items():
+        nums = {k: float(v) for k, v in node.features.items()
+                if k not in drop and isinstance(v, (int, float)) and not isinstance(v, bool)}
+        if nums:
+            emit(0, "feature_update", id_protocol(nid), {"id": nid, "features": nums})
 
     # base calm markers 0..fork
     for snap in range(0, fork):

@@ -194,6 +194,37 @@ def cmd_demo(a) -> int:
     return 0
 
 
+def cmd_build(a) -> int:
+    from .graph import (build_snapshots, read_events, roundtrip_check,
+                        validate_tables, write_tables)
+    events = read_events(a.events)
+    snaps = build_snapshots(events)
+    print(f"event log: {len(events)} events -> {len(snaps)} snapshots "
+          f"[{min(snaps)}..{max(snaps)}]")
+    out = a.out or os.path.join(os.path.dirname(a.events) or ".", "tables")
+    npath, epath = write_tables(snaps, out)
+    errs = validate_tables(npath, epath)
+    print(f"\n=== SNAPSHOT TABLES (DATA_SCHEMA §4) ===")
+    print(f"  wrote {npath}")
+    print(f"  wrote {epath}")
+    print(f"  schema validation: {'PASS — 0 errors' if not errs else f'FAIL — {len(errs)}'}")
+    for e in errs[:8]:
+        print("   ", e)
+
+    snap_id = a.snap if a.snap is not None else max(snaps)
+    rep = roundtrip_check(events, snap_id)
+    print(f"\n=== ROUND-TRIP (event log -> HeteroData) @ snapshot {rep['snapshot_id']} ===")
+    c = rep["checked"]
+    print(f"  node types : {c['node_types']}")
+    print(f"  edge types : {len(c['edge_types'])} relations")
+    print(f"  verified   : {c['nodes']} nodes, {c['features']} feature values, "
+          f"{c['edges']} edges")
+    print(f"  result     : {'PASS — every node/edge/feature round-trips' if rep['ok'] else 'FAIL'}")
+    for e in rep["errors"][:10]:
+        print("   ", e)
+    return 1 if (errs or not rep["ok"]) else 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="pase")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -217,6 +248,12 @@ def main(argv=None) -> int:
     d.add_argument("--f", type=float, default=0.06)
     d.add_argument("--out", default=None)
     d.set_defaults(fn=cmd_demo)
+
+    b = sub.add_parser("build")
+    b.add_argument("events")
+    b.add_argument("--out", default=None)
+    b.add_argument("--snap", type=int, default=None)
+    b.set_defaults(fn=cmd_build)
 
     a = p.parse_args(argv)
     return a.fn(a)
