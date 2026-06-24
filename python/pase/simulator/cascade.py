@@ -129,16 +129,22 @@ def run_cascade(g: Graph, knobs: Knobs, slashed_operator: str, f: float,
             mid, lid = key
             cfg = g.nodes[mid].static["oracle"]
             kind = cfg["kind"]
-            W = cfg.get("window", 50) * m_orac.get(mid, 1.0)        # effective oracle response
             prev = oracle_prev.get(key, 1.0)
-            if kind == "spot":
-                o = pi[lid]
+            # nav_dev (§7.6b): a fundamental/NAV feed that tracks spot only down to a BOUNDED
+            # deviation floor ν−δ_max, then DECOUPLES (the real ezETH bounding mechanism).
+            dev_cap = cfg.get("dev_cap", 0.10) * m_orac.get(mid, 1.0)   # effective deviation cap
+            if kind == "nav_dev":
+                o = max(nu[lid] - dev_cap, pi[lid])
             elif kind == "nav":
                 o = nu[lid]
-            elif kind == "twap":
+            elif kind == "spot":                       # counterfactual: tracks spot → all-or-nothing
+                o = pi[lid]
+            elif kind == "twap":                       # counterfactual: smoothed spot
+                W = cfg.get("window", 50)
                 h = twap_hist[key]; h.append(pi[lid]); h[:] = h[-int(round(W)):]
                 o = sum(h) / len(h)
-            else:  # ema
+            else:  # ema                               # counterfactual: smoothed spot
+                W = cfg.get("window", 50)
                 beta = 2.0 / (W + 1.0)
                 o = beta * pi[lid] + (1.0 - beta) * prev
             if cfg.get("cap_to_nav", True):

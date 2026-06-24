@@ -32,12 +32,13 @@ no tuning:
   spot-as-oracle (0.27) → cutoff ~1.3× (essentially everyone). **The spot↔oracle gap is the
   real bounding mechanism**, exactly as the engine claims.
 
-**Refinement (a real finding):** the gap's *source* was oracle **decoupling**, not lag — the
-Redstone feed is a fundamental/multi-source price largely decoupled from the crashing DEX
-pool, not a time-smoothed spot. §7.6b currently models the oracle as a **smoothing of spot**;
-a pure spot-smoother fed the 0.27 crash would chase it down → near-total liquidation. **Fold:
-model the lending oracle as a fundamental feed with a bounded deviation from NAV** (the `nav`
-kind is the right primitive; add a bounded-deviation variant). The *core thesis is intact*.
+**Refinement (a real finding — now folded):** the gap's *source* was oracle **decoupling**,
+not lag — the Redstone feed is a fundamental/multi-source price largely decoupled from the
+crashing DEX pool, not a time-smoothed spot. The engine and the whole design have been
+reconciled to a **`nav_dev`** oracle: a fundamental/NAV feed that tracks spot only down to a
+**bounded deviation floor** `ν − δ_max`, then decouples (DESIGN §7.6b/§7.9/§7.10, DATA_SCHEMA
+§3.2; `ema`/`twap`-of-spot retained as counterfactuals). The boundedness demo and the M4a
+cutoff-consistency result were unchanged by the re-model. The *core thesis is intact*.
 
 ## The defensible artifact today
 

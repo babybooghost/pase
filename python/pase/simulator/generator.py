@@ -132,14 +132,15 @@ def generate(knobs: Knobs, seed: int) -> Graph:
 
     # market static params (§6.6): per market, optionally flavored.
     for m in markets:
-        kind = knobs.oracle_kind_by_flavor.get(m.flavor, "ema")
-        # mild per-flavor variance on bonus (karak wider) per §6.4 overlay spirit
+        kind = knobs.oracle_kind_by_flavor.get(m.flavor, "nav_dev")
+        # mild per-flavor variance (karak wider) per §6.4 overlay spirit
         bonus = knobs.bonus_m * (1.0 + (0.4 if m.flavor == "karak" else 0.0) * rng.uniform(-1, 1))
+        dev = knobs.oracle_dev_cap * (1.0 + (0.3 if m.flavor == "karak" else 0.0) * rng.uniform(-1, 1))
         m.static.update({
             "liquidation_threshold": knobs.LT_m,
             "liquidation_bonus": max(0.01, bonus),
             "close_factor": knobs.close_factor_m,
-            "oracle": {"kind": kind, "window": knobs.oracle_window,
+            "oracle": {"kind": kind, "dev_cap": max(0.0, dev),
                        "cap_to_nav": knobs.oracle_cap_to_nav},
         })
 

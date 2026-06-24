@@ -79,16 +79,14 @@ def run_m4a():
     print("    the absolute % liquidated depends on the (unknown) leverage distribution and is")
     print("    NOT claimed here. The validated quantity is the cutoff and the bounded-vs-total split.")
 
-    # ---- TEST 3: the oracle-model finding (where §7 is incomplete) ----
-    print("\n[3] ORACLE-MODEL FINDING:")
-    print("    §7.6b models the oracle as a SMOOTHING of DEX spot (ema/twap). But Redstone")
-    print("    bottomed at 0.93 while spot hit 0.27 because it is a FUNDAMENTAL / multi-source")
-    print("    feed largely DECOUPLED from the crashing DEX pool — not a time-lag of spot.")
-    print("    A pure spot-smoother fed the 0.27 crash would chase it down -> near-total")
-    print("    liquidation (FAIL). So the real bound came from oracle DECOUPLING, not lag.")
-    print("    => REFINE §7.6b: model the lending oracle as a fundamental feed with a bounded")
-    print("       deviation from NAV, not primarily a smoothed spot. (Core thesis intact: the")
-    print("       spot↔oracle GAP bounds the cascade — confirmed; its SOURCE is decoupling.)")
+    # ---- TEST 3: the oracle model (finding folded into §7.6b) ----
+    print("\n[3] ORACLE MODEL (folded into §7.6b):")
+    print("    The real bound came from oracle DECOUPLING, not lag: Redstone bottomed at 0.93")
+    print("    (≈ NAV − 0.07) while DEX spot hit 0.27. The engine now models the lending oracle")
+    print("    as `nav_dev` — a fundamental/NAV feed that tracks spot only down to a bounded")
+    print("    deviation floor (ν − δ_max), then DECOUPLES; ema/twap-of-spot are retained only")
+    print("    as counterfactuals. (Core thesis intact: the spot↔oracle GAP bounds the cascade;")
+    print("    its SOURCE is decoupling, modelled by the δ_max deviation cap.)")
 
     # ---- verdict ----
     print("\n=== M4a VERDICT ===")
@@ -96,8 +94,8 @@ def run_m4a():
     print("  the §7 two-price LIQUIDATION mechanism INDEPENDENTLY reproduces the bounded")
     print("  ~5–6x-tail cascade observed on Gearbox — no tuning, public inputs only.")
     print("  The spot↔oracle gap is validated as the real bounding mechanism.")
-    print("  Refinement (real finding): the gap's SOURCE was oracle DECOUPLING from spot")
-    print("  (fundamental feed), which §7.6b must model explicitly rather than as spot-smoothing.")
+    print("  The gap's SOURCE was oracle DECOUPLING from spot (fundamental feed), now modelled")
+    print("  in §7.6b as `nav_dev` (bounded deviation from NAV).")
     return 0
 
 

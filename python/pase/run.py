@@ -2,7 +2,7 @@
 
   pase simulate --preset crisis --seed 42 [--inspect] [--out DIR]
   pase validate <events.ndjson>
-  pase demo [--preset crisis] [--window N] [--kmax N] [--liq USD] [--f FRAC]
+  pase demo [--preset crisis] [--devcap δ_max] [--kmax N] [--liq USD] [--f FRAC]
 """
 from __future__ import annotations
 
@@ -111,7 +111,7 @@ def cmd_simulate(a) -> int:
     path = os.path.join(out, "events.ndjson")
     write_ndjson(events, path)
     n_ok, errs = validate_file(path)
-    print(f"\n=== SCHEMA VALIDATION (pase.schema/0.5) ===")
+    print(f"\n=== SCHEMA VALIDATION (pase.schema/0.6) ===")
     print(f"  wrote {len(events)} events -> {path}")
     print(f"  validated {n_ok} lines: {'PASS — 0 errors' if not errs else f'FAIL — {len(errs)} errors'}")
     for e in errs[:10]:
@@ -149,7 +149,7 @@ def build_demo_graph(knobs, dex_liq: float, u_list) -> Graph:
                      static={"liquidation_threshold": knobs.LT_m,
                              "liquidation_bonus": knobs.bonus_m,
                              "close_factor": knobs.close_factor_m,
-                             "oracle": {"kind": "ema", "window": knobs.oracle_window,
+                             "oracle": {"kind": "nav_dev", "dev_cap": knobs.oracle_dev_cap,
                                         "cap_to_nav": knobs.oracle_cap_to_nav}}))
     g.add_edge(Edge(vault.id, op.id, "allocate", 1e7))
     g.add_edge(Edge(op.id, svc.id, "secure", 1e7))
@@ -174,10 +174,10 @@ def build_demo_graph(knobs, dex_liq: float, u_list) -> Graph:
 def cmd_demo(a) -> int:
     import dataclasses
     knobs = dataclasses.replace(get_preset(a.preset),
-                                oracle_window=a.window, k_max=a.kmax)
+                                oracle_dev_cap=a.devcap, k_max=a.kmax)
     u_list = [0.40, 0.55, 0.70, 0.80, 0.88, 0.95]
     g = build_demo_graph(knobs, dex_liq=a.liq, u_list=u_list)
-    print(f"DEMO  preset={a.preset}  oracle_window={a.window}  k_max={a.kmax}"
+    print(f"DEMO  preset={a.preset}  oracle_dev_cap(δ_max)={a.devcap}  k_max={a.kmax}"
           f"  dex_liq=${a.liq:.2e}  f={a.f}")
     print(f"positions u_p = {u_list}")
     res = run_cascade(g, knobs, make_id("eigen", "operator", "O1"), a.f,
@@ -242,7 +242,7 @@ def main(argv=None) -> int:
 
     d = sub.add_parser("demo")
     d.add_argument("--preset", default="crisis")
-    d.add_argument("--window", type=int, default=600)
+    d.add_argument("--devcap", type=float, default=0.15)   # nav_dev δ_max (bounded deviation)
     d.add_argument("--kmax", type=int, default=100)
     d.add_argument("--liq", type=float, default=1.5e6)
     d.add_argument("--f", type=float, default=0.06)

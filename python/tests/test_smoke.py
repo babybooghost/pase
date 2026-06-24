@@ -14,7 +14,7 @@ from pase.simulator import generate, pick_trigger, run_cascade
 
 
 def test_end_to_end_and_schema():
-    """(1) runs end-to-end; (3) emits valid pase.schema/0.5."""
+    """(1) runs end-to-end; (3) emits valid pase.schema/0.6."""
     knobs = get_preset("crisis")
     g = generate(knobs, seed=42)
     op = pick_trigger(g, knobs, seed=42)
@@ -43,21 +43,22 @@ def test_demo_matches_section7_equations():
 
 
 def test_boundedness_not_all_or_nothing():
-    """(4) lagged oracle -> only the high-u_p tail liquidates (NOT all-or-nothing);
-    a fast oracle (window=1) -> all-or-nothing (the load-bearing distinction)."""
+    """(4) DECOUPLED oracle (small bounded deviation, nav_dev) -> only the high-u_p tail
+    liquidates (NOT all-or-nothing); a large deviation (oracle tracks spot) -> all-or-nothing
+    (the load-bearing spot/oracle distinction)."""
     import dataclasses
     base = get_preset("crisis")
     u_list = [0.4, 0.55, 0.7, 0.8, 0.88, 0.95]
 
-    slow = dataclasses.replace(base, oracle_window=600, k_max=100)
-    g = build_demo_graph(slow, dex_liq=1.5e6, u_list=u_list)
-    r = run_cascade(g, slow, make_id("eigen", "operator", "O1"), 0.06, 1)
+    bounded = dataclasses.replace(base, oracle_dev_cap=0.15, k_max=100)
+    g = build_demo_graph(bounded, dex_liq=1.5e6, u_list=u_list)
+    r = run_cascade(g, bounded, make_id("eigen", "operator", "O1"), 0.06, 1)
     liq = [u for (_, u, f) in r.exposed_positions if f]
     surv = [u for (_, u, f) in r.exposed_positions if not f]
     assert 0 < len(liq) < len(u_list)                       # bounded
     assert min(liq) >= max(surv)                            # clean high-u_p tail
 
-    fast = dataclasses.replace(base, oracle_window=1, k_max=100)
-    g2 = build_demo_graph(fast, dex_liq=1.5e6, u_list=u_list)
-    r2 = run_cascade(g2, fast, make_id("eigen", "operator", "O1"), 0.06, 1)
+    coupled = dataclasses.replace(base, oracle_dev_cap=1.0, k_max=100)   # oracle tracks spot
+    g2 = build_demo_graph(coupled, dex_liq=1.5e6, u_list=u_list)
+    r2 = run_cascade(g2, coupled, make_id("eigen", "operator", "O1"), 0.06, 1)
     assert all(f for (_, _, f) in r2.exposed_positions)     # all-or-nothing

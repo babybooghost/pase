@@ -46,7 +46,7 @@ class Knobs:
     slash_severity_mult: dict = field(
         default_factory=lambda: {"eigen": 1.0, "symb": 0.6, "karak": 1.2})
     oracle_kind_by_flavor: dict = field(
-        default_factory=lambda: {"eigen": "ema", "symb": "ema", "karak": "ema"})
+        default_factory=lambda: {"eigen": "nav_dev", "symb": "nav_dev", "karak": "nav_dev"})
     # ---- leverage (§6.5=B looper mixture) ----
     p_loop: float = 0.25
     lev_med: float = 3.0
@@ -84,7 +84,7 @@ class Knobs:
     delta_L: float = 0.02
     eta: float = 1.0                 # price impact: lambda_L = eta * dex_liquidity_usd
     phi_impulse: float = 1.0         # Q_L(0) = phi * loss_attr_L
-    oracle_window: int = 50          # default ~ k_max/2 (§7.10)
+    oracle_dev_cap: float = 0.10     # nav_dev: bounded deviation δ_max below NAV (§7.6b); decoupling cap
     oracle_cap_to_nav: bool = True
     oracle_eps: float = 1e-6         # §7.9 fixed-point oracle-convergence tol (M2 range [1e-7,1e-4])
     k_max: int = 100
@@ -97,7 +97,7 @@ def calm() -> Knobs:
         Knobs(), preset_name="calm",
         overlap=0.05, p_loop=0.08, lev_med=2.0, sigma_lev=0.30,
         mu_u0=0.45, rho_u=0.05, liq_frac=0.40, sigma_liq=0.40,
-        oracle_window=50, slash_sev_log_median=math.log(0.02))
+        oracle_dev_cap=0.03, slash_sev_log_median=math.log(0.02))
 
 
 def fragile() -> Knobs:
@@ -105,18 +105,18 @@ def fragile() -> Knobs:
         Knobs(), preset_name="fragile",
         overlap=0.40, p_loop=0.25, lev_med=3.0, sigma_lev=0.50,
         mu_u0=0.60, rho_u=0.14, phi_u=7.0, liq_frac=0.12, sigma_liq=0.60,
-        oracle_window=900, slash_sev_log_median=math.log(0.08), m_alloc=2)
+        oracle_dev_cap=0.18, slash_sev_log_median=math.log(0.08), m_alloc=2)
 
 
 def crisis() -> Knobs:
-    # thin liquidity (big depeg) + lagged oracle (window >> k_max) + concentration
-    # (small n / high overlap / low m_alloc) -> a meaningful NAV drop and a BOUNDED
-    # high-u_p-tail liquidation, NOT all-or-nothing.
+    # thin liquidity (big depeg) + DECOUPLED oracle (small bounded deviation δ_max, nav_dev)
+    # + concentration (small n / high overlap / low m_alloc) -> a meaningful NAV drop and a
+    # BOUNDED high-u_p-tail liquidation, NOT all-or-nothing.
     return replace(
         Knobs(), preset_name="crisis",
         n_operators=80, overlap=0.70, m_alloc=2, p_loop=0.40, lev_med=4.0, sigma_lev=0.70,
         mu_u0=0.64, rho_u=0.20, phi_u=6.0, liq_frac=0.05, sigma_liq=0.80,
-        oracle_window=1500, slash_sev_log_median=math.log(0.12))
+        oracle_dev_cap=0.10, slash_sev_log_median=math.log(0.12))
 
 
 PRESETS = {"calm": calm, "fragile": fragile, "crisis": crisis}

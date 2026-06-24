@@ -1,4 +1,20 @@
-"""Hidden effective-behavior law (v1 modeling addition for the GNN unit).
+"""PLANTED-SIGNAL MACHINERY TEST — NOT A RESULT.  (Deferred ML scaffolding.)
+
+================================================================================
+⚠  This module INJECTS a known synthetic law into the generator so the GNN apparatus
+   (pase/gnn.py) can be exercised end to end. It exists ONLY to check that the plumbing
+   can recover a signal we planted.
+
+   It is NOT evidence that the GNN learns real contagion. ANY "GNN beats baseline" number
+   produced with this module is the GNN RECOVERING A SIGNAL WE INJECTED — a machinery test,
+   not a result. Do not cite its outputs as validation of anything.
+
+   The GNN is data-starved and deferred: real price-arm incidents are explained by nominal
+   mechanics (no residual to learn), and the slash-contagion arm has no real incidents yet.
+   See docs/STRATEGIC_FINDING.md.
+================================================================================
+
+Hidden effective-behavior law (v1 modeling scaffold for the GNN apparatus).
 
 The §7 mechanics are NOMINAL. Real effective behavior deviates from nominal in
 feature-dependent, REGIME-INVARIANT ways — exactly the quantities you'd still have to
@@ -21,7 +37,7 @@ from .rng import RNG
 # regime-invariant law coefficients — GENTLE, feature-dependent modulation of nominal
 # (the baseline should be mostly right; the GNN learns the residual). Multipliers ~ [0.8,1.2].
 R0 = 0.10             # reference nominal liquidity ratio (dex_liq / B_L)
-ORAC_BY_FLAVOR = {"eigen": 1.00, "symb": 0.92, "karak": 1.09}  # effective oracle-speed factor
+ORAC_BY_FLAVOR = {"eigen": 1.00, "symb": 0.92, "karak": 1.09}  # m_orac scales nav_dev δ_max (effective oracle deviation)
 FRAG_C = 0.035         # fragility per unit looping_depth above d0
 D0 = 2.5               # centered near the typical looping_depth so mean m_frag ~ 1
 NOISE = 0.035          # idiosyncratic (irreducible) noise — caps achievable skill

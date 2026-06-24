@@ -1,7 +1,7 @@
 # PASE — Predictive Anti-Slashing Engine
 
 **Design document**
-Status: Draft (M0) · Owner: regrettedd@gmail.com · Last updated: 2026-06-23
+Status: Draft (M0) · Owner: PASE maintainers · Last updated: 2026-06-23
 
 > A system that predicts and helps prevent **cascading liquidations** triggered by
 > slashing events across the **EigenLayer**, **Symbiotic**, and **Karak** restaking
@@ -317,8 +317,9 @@ at step 6, **protocol overlays (6.4=C)** applied throughout.
 karak 0.15))` per scenario. The shared graph wires across protocols freely (parametric
 cross-ecosystem exposure: one LRT may compose mixed-protocol vaults). Overlays modify §7
 parameters only: `protocol_overlay[P] = { slash_severity_mult, oracle_kind }` — e.g.
-`symb.slash_severity_mult < 1` (resolver veto), `karak` wider severity variance; default
-`oracle_kind = ema`. **Structural per-protocol subgraphs are explicitly v2.**
+`symb.slash_severity_mult < 1` (resolver veto), `karak` wider severity variance + wider
+oracle deviation; default `oracle_kind = nav_dev` (§7.6b). **Structural per-protocol subgraphs
+are explicitly v2.**
 
 ### 6.4 Baseline feature dynamics (6.7=C) + time base (6.8=A)
 Pre-fork, only the **LRT peg** is dynamic (everything else static):
@@ -373,7 +374,7 @@ R`, oracle/`LT`/`bonus`/`cf`) live in **§7.10**.
 | `n_scen_per_regime, τ` | sampling (6.9) | 1000, 1.0 | τ [0,2] |
 
 Presets `calm`/`fragile`/`crisis` set these jointly; `crisis` (high `overlap`, high `p_loop`,
-fat `lev`/thin `u` tail, thin `σ_liq` liquidity, lagged oracle) qualitatively matches the
+fat `lev`/thin `u` tail, thin `σ_liq` liquidity, decoupled oracle `δ_max`) qualitatively matches the
 §2.4 / ezETH precedent.
 
 > Design principle: the simulator is the **ground-truth oracle** in v1. Every ML claim is
@@ -564,9 +565,10 @@ bad_debt_p += d_p   (once q_p → 0 with d_p > 0)    # collateral exhausted befo
 ```
 Q_L(k+1) = Q_L(k) + Σ over liquidated p of seized_value_p(k)
 ```
-→ raises `D_L` → lowers `π_L(k+1)` → the smoothed oracle `O_m` drifts toward spot only as
-fast as its window allows → next positions cross `HF<1` → … The spiral is **bounded**
-because within `k_max` the lagged oracle does not fully track spot (7.9).
+→ raises `D_L` → lowers `π_L(k+1)` → the `nav_dev` oracle `O_m` tracks spot down only to its
+floor `ν_L − δ_max`, then **decouples** → positions with `u_p` above the floor cross `HF<1` →
+… The spiral is **bounded** because the oracle never falls below `ν_L − δ_max` no matter how
+far spot crashes (7.9).
 
 ### 7.7 Freeze (Decision 5A)
 Any node/edge not on the cascade path keeps its fork-snapshot value for all `k ≤ k_max` (no
@@ -606,18 +608,22 @@ for each scenario (topology, slashed O, severity f, params):
 repeat over R Monte-Carlo draws → outcome distribution (P(cascade), E[liquidated], CVaR, paths)
 ```
 > **Convergence tolerance `ε_oracle` (ratified, load-bearing).** "No liquidation this step"
-> alone is **not** a fixed point: the smoothed oracle drifts *asymptotically* toward spot, so a
+> alone is **not** a fixed point: the oracle keeps moving as the reflexive spiral drives spot
+> down toward the `nav_dev` floor (and the floor binds only once spot passes it), so a
 > quiet lull can precede the oracle reaching the next victim's `u_p`. Termination therefore also
 > requires the oracle to have **converged** (`max|ΔO_m| < ε_oracle`). `ε_oracle` is a real knob
 > (§7.10), **not** a hardcoded constant: too **loose** stops while the oracle is still moving and
 > **undercounts** the cascade; too **tight** never settles and always runs to `k_max`.
-**Boundedness — the ezETH acceptance condition.** With `kind ∈ {ema, twap, nav}` the oracle
-lags spot, so as the spiral drives `π_L` down, only the **high-leverage tail** (small debt
-buffer) crosses `HF<1` before `k_max` → the cascade is **bounded**. Setting `kind="spot"`
-(zero lag) collapses to **all-or-nothing** — which is precisely why the spot/oracle
-distinction is load-bearing and why `market.oracle` is a *function*, not a label. Qualitative
-calibration target: a large spot depeg, a far smaller oracle deviation, only high-leverage
-positions liquidated, a reflexive spot trough — the April-2024 ezETH chain.
+**Boundedness — the ezETH acceptance condition.** With `kind="nav_dev"` the oracle tracks
+spot only down to a **bounded deviation floor** `ν_L − δ_max`, then **decouples** — so as the
+spiral drives `π_L` far below that floor, the oracle stays at the floor and only the
+**high-leverage tail** (whose `u_p` exceeds the floor) crosses `HF<1` → the cascade is
+**bounded** by `δ_max`. Setting `δ_max` large (or `kind="spot"`) makes the oracle track spot
+down → **all-or-nothing** — which is precisely why the spot/oracle gap is load-bearing and why
+`market.oracle` is a *function*, not a label. Calibration target: a large spot depeg, a far
+smaller (capped) oracle deviation, only high-leverage positions liquidated — the April-2024
+ezETH chain, where the lending oracle bottomed ≈ 0.93 while spot hit ≈ 0.27 (validated, M4a /
+[`M4_INGESTION.md`](./M4_INGESTION.md)).
 
 ### 7.10 Parameters & defaults
 Forms above are fixed; only these values are config (`calm` / `fragile` / `crisis` presets, §6.6):
@@ -631,7 +637,7 @@ Forms above are fixed; only these values are config (`calm` / `fragile` / `crisi
 | `δ_L` | LRT depeg tolerance | lrt | 0.02 |
 | `η` | DEX-depth multiplier (→ `λ_L`) | lrt | 1.0 × `dex_liquidity_usd` |
 | `φ` | initial redemption impulse | lrt | 1.0 |
-| `oracle.kind / W / cap_to_nav` | oracle smoothing | market | `ema`, `W=k_max/2`, `true` |
+| `oracle.kind / dev_cap (δ_max) / cap_to_nav` | nav_dev oracle: bounded deviation from NAV (§7.6b) | market | `nav_dev`, `δ_max=0.10`, `true` |
 | `LT_m, bonus_m, cf_m` | liq. threshold / bonus / close factor | market | from `static` (DATA_SCHEMA §3.2) |
 | `oracle_eps` (`ε_oracle`) | oracle-convergence tolerance for §7.9 fixed point | global | 1e-6 (M2 range [1e-7, 1e-4]) |
 | `k_max` | acute-window length (steps) | global | 100 (~20 min @ ~12 s blocks) |

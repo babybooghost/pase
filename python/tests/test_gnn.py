@@ -1,4 +1,9 @@
-"""GNN unit acceptance: trains end-to-end, no leakage, beats the §7 baseline out-of-regime."""
+"""GNN APPARATUS machinery test (NOT a result).
+
+Verifies the plumbing trains end-to-end with no leakage and can RECOVER an INJECTED
+synthetic law (pase/effective.py) out-of-regime. "Beats the baseline" here = recovery of a
+planted signal, NOT evidence the GNN learns real contagion. See docs/STRATEGIC_FINDING.md.
+"""
 from __future__ import annotations
 
 from pase.gnn import train_and_eval

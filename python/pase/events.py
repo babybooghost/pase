@@ -1,4 +1,4 @@
-"""Emit a canonical pase.schema/0.5 event log (NDJSON) from a graph + cascade trace.
+"""Emit a canonical pase.schema/0.6 event log (NDJSON) from a graph + cascade trace.
 
 Unified clock (DESIGN §6.8): 1 block = 1 snapshot. Base (calm) prefix 0..fork, then the
 scenario stream fork..fork+n_steps (slash + per-step divergence). Snapshot/label PARQUET

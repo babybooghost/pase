@@ -1,7 +1,7 @@
 # PASE — Canonical Data Schema
 
 **The contract between the TypeScript chain layer and the Python ML core.**
-Status: Draft (M0) · See [`DESIGN.md`](./DESIGN.md) · Schema version: `pase.schema/0.5`
+Status: Draft (M0) · See [`DESIGN.md`](./DESIGN.md) · Schema version: `pase.schema/0.6`
 
 This document defines the *only* coupling between the two layers. In **v1** the Python
 synthetic simulator writes this schema directly; at **M4** the TS chain layer produces the
@@ -118,7 +118,7 @@ Append-only stream, ordered by `(block, log_index)` then `ts`. One JSON object p
 ### 3.1 Envelope (all events)
 ```jsonc
 {
-  "schema": "pase.schema/0.5",
+  "schema": "pase.schema/0.6",
   "event_type": "feature_update",       // see enum
   "ts": 1750665600,                      // UTC unix seconds
   "block": 22014567,                     // chain block height (synth: logical step)
@@ -154,14 +154,15 @@ key not listed is (O)):
 
 | node_type | required `static` keys | meaning |
 |---|---|---|
-| `market` | `liquidation_threshold` [0..1], `liquidation_bonus` [0..1], `close_factor` [0..1], `oracle` (object) | LT = collateral factor at which health factor = 1; bonus = liquidator's discount on seized collateral; close_factor = max fraction of a position's debt repayable per liquidation call; **`oracle`** = how the liquidation price is derived from LRT **spot** (DESIGN §7.6b) — `{ "kind": "spot"\|"nav"\|"ema"\|"twap", "window": <int steps, ema/twap only>, "cap_to_nav": <bool> }`. It is a **function, not a label**: the spot↔oracle gap is what bounds the cascade. |
+| `market` | `liquidation_threshold` [0..1], `liquidation_bonus` [0..1], `close_factor` [0..1], `oracle` (object) | LT = collateral factor at which health factor = 1; bonus = liquidator's discount on seized collateral; close_factor = max fraction of a position's debt repayable per liquidation call; **`oracle`** = the lending oracle's reported price for `L` (DESIGN §7.6b) — `{ "kind": "nav_dev"\|"nav"\|"spot"\|"ema"\|"twap", "dev_cap": <δ_max, nav_dev>, "window": <int steps, ema/twap counterfactuals only>, "cap_to_nav": <bool> }`. Default **`nav_dev`**: a fundamental/NAV feed that tracks spot only down to a bounded deviation floor `ν_L − dev_cap`, then **decouples** (`ema`/`twap`-of-spot are retained only as counterfactuals). It is a **function, not a label**: the spot↔oracle gap is what bounds the cascade. |
 | `vault` / `strategy` / `lrt` | `collateral_asset` (string) | underlying asset symbol |
 | all others | — | only the (O) common keys |
 
 > These market params are exactly what a `liquidation` event (§3.5) needs (seized collateral
-> vs. debt repaid), and `oracle` is what makes liquidations key off a *smoothed* price rather
-> than spot. The per-step liquidation accounting and the oracle smoothing functions are now
-> specified in **DESIGN §7.6** — the schema guarantees the params are present and typed.
+> vs. debt repaid), and `oracle` is what makes liquidations key off a *fundamental/NAV-based*
+> price (decoupled from spot, bounded deviation) rather than spot. The per-step liquidation
+> accounting and the oracle model are specified in **DESIGN §7.6** — the schema guarantees the
+> params are present and typed.
 
 ### 3.3 `edge_upsert` / `edge_remove`
 ```jsonc
@@ -458,7 +459,7 @@ One row per scenario, including the reserved `base`.
 
 "market": {  // liquidation params + `oracle` config are semi-static → node_upsert.static (§3.2)
   "total_collateral_usd": "[usd]", "borrow_utilization": "[0..1]",
-  "oracle_price": "[ratio]*",   // reported price of collateral; derived from LRT spot via `oracle` (DESIGN §7.6b)
+  "oracle_price": "[ratio]*",   // lending oracle's reported price of collateral; via the market's `oracle` (nav_dev; DESIGN §7.6b)
   "oracle_lag_blocks": "[count]" }
 
 "position": {
@@ -469,7 +470,11 @@ One row per scenario, including the reserved `base`.
 ---
 
 ## 6. Versioning & validation
-- **Current version: `pase.schema/0.5`.** 0.5 (additive): `scenarios.parquet` gains
+- **Current version: `pase.schema/0.6`.** 0.6: `market.oracle` re-modeled to **`nav_dev`**
+  (fundamental/NAV feed with a bounded deviation `dev_cap = δ_max`, decoupled from spot) per
+  the M4a ezETH finding (§3.2; DESIGN §7.6b). The oracle object's `window` (ema/twap lag) is
+  superseded by `dev_cap` for the default `nav_dev` kind; `ema`/`twap` retained as counterfactuals.
+- 0.5 (additive): `scenarios.parquet` gains
   `regime_id`, `params` (full perturbed knob vector), and `sampling_weight` (§4.4) to support
   the §6 data-generating process — M2 regime train/test splits and unbiased eval.
 - 0.4 (additive; supports the now-specified cascade
@@ -503,11 +508,11 @@ contains the `slash` trigger and its consequences); the `base` stream would hold
 prefix up to the fork, without the slash.
 
 ```ndjson
-{"schema":"pase.schema/0.5","event_type":"node_upsert","ts":1750665600,"block":1,"log_index":0,"protocol":"synth","payload":{"id":"synth:operator:op_1","node_type":"operator","entity_cluster_id":"synth:operator:op_1","static":{"label":"Op1"}}}
-{"schema":"pase.schema/0.5","event_type":"node_upsert","ts":1750665600,"block":1,"log_index":1,"protocol":"synth","payload":{"id":"dex:lrt:xeth","node_type":"lrt","entity_cluster_id":"dex:lrt:xeth","static":{"collateral_asset":"eth"}}}
-{"schema":"pase.schema/0.5","event_type":"edge_upsert","ts":1750665600,"block":1,"log_index":2,"protocol":"synth","payload":{"src":"dex:lrt:xeth","dst":"lend:market:m1","edge_type":"collateralize","weight":{"value_usd":1000000.0,"unit":"usd"}}}
-{"schema":"pase.schema/0.5","event_type":"slash","ts":1750669200,"block":50,"log_index":0,"protocol":"synth","payload":{"operator":"synth:operator:op_1","service":"synth:service:svc_1","slashed":{"value_usd":300000.0,"unit":"usd"},"fraction":0.06,"reason":"sim"}}
-{"schema":"pase.schema/0.5","event_type":"feature_update","ts":1750669260,"block":51,"log_index":0,"protocol":"synth","payload":{"id":"dex:lrt:xeth","features":{"peg_deviation":-0.041,"dex_liquidity_usd":500000.0}}}
-{"schema":"pase.schema/0.5","event_type":"liquidation","ts":1750669320,"block":52,"log_index":0,"protocol":"synth","payload":{"position":"lend:position:p_7","market":"lend:market:m1","collateral_asset":"dex:lrt:xeth","seized":{"value_usd":250000.0,"unit":"usd"},"repaid_usd":240000.0,"price_impact":-0.012}}
-{"schema":"pase.schema/0.5","event_type":"snapshot_marker","ts":1750669380,"block":53,"log_index":0,"protocol":"synth","payload":{"snapshot_id":1,"ts":1750669380,"block":53,"cadence":"step"}}
+{"schema":"pase.schema/0.6","event_type":"node_upsert","ts":1750665600,"block":1,"log_index":0,"protocol":"synth","payload":{"id":"synth:operator:op_1","node_type":"operator","entity_cluster_id":"synth:operator:op_1","static":{"label":"Op1"}}}
+{"schema":"pase.schema/0.6","event_type":"node_upsert","ts":1750665600,"block":1,"log_index":1,"protocol":"synth","payload":{"id":"dex:lrt:xeth","node_type":"lrt","entity_cluster_id":"dex:lrt:xeth","static":{"collateral_asset":"eth"}}}
+{"schema":"pase.schema/0.6","event_type":"edge_upsert","ts":1750665600,"block":1,"log_index":2,"protocol":"synth","payload":{"src":"dex:lrt:xeth","dst":"lend:market:m1","edge_type":"collateralize","weight":{"value_usd":1000000.0,"unit":"usd"}}}
+{"schema":"pase.schema/0.6","event_type":"slash","ts":1750669200,"block":50,"log_index":0,"protocol":"synth","payload":{"operator":"synth:operator:op_1","service":"synth:service:svc_1","slashed":{"value_usd":300000.0,"unit":"usd"},"fraction":0.06,"reason":"sim"}}
+{"schema":"pase.schema/0.6","event_type":"feature_update","ts":1750669260,"block":51,"log_index":0,"protocol":"synth","payload":{"id":"dex:lrt:xeth","features":{"peg_deviation":-0.041,"dex_liquidity_usd":500000.0}}}
+{"schema":"pase.schema/0.6","event_type":"liquidation","ts":1750669320,"block":52,"log_index":0,"protocol":"synth","payload":{"position":"lend:position:p_7","market":"lend:market:m1","collateral_asset":"dex:lrt:xeth","seized":{"value_usd":250000.0,"unit":"usd"},"repaid_usd":240000.0,"price_impact":-0.012}}
+{"schema":"pase.schema/0.6","event_type":"snapshot_marker","ts":1750669380,"block":53,"log_index":0,"protocol":"synth","payload":{"snapshot_id":1,"ts":1750669380,"block":53,"cadence":"step"}}
 ```

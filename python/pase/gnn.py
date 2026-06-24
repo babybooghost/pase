@@ -1,9 +1,16 @@
-"""GNN-parameterized cascade (DESIGN §8.3) — M1 final unit.
+"""GNN-parameterized cascade (DESIGN §8.3) — DEFERRED ML scaffolding, NOT a result.
+
+⚠  This is apparatus, not evidence. It is exercised against an INJECTED synthetic law
+   (pase/effective.py); any "GNN beats baseline" number here is recovery of that planted
+   signal, NOT evidence the GNN learns real contagion. The GNN is data-starved and deferred
+   (no real residual to learn on the price arm; no real incidents on the slash arm). The
+   "OUT-OF-REGIME" metric below is the overfitting GUARD on the apparatus, not a validated
+   result. See docs/STRATEGIC_FINDING.md. Do not cite outputs of this module as validation.
 
 GraphSAGE encoder over the pre-shock graph -> per-edge/per-node parameters
 (here: effective-behavior multipliers m_liq/m_orac/m_frag + regularized toward 1)
 -> differentiable SOFT §7 cascade -> per-position failure probability, trained on the
-simulator's labels (true-multiplier discrete cascade). Headline metric is OUT-OF-REGIME
+simulator's labels (true-multiplier discrete cascade). Metric is OUT-OF-REGIME
 (train on calm/fragile-style regimes, test on crisis) — the synthetic-overfitting guard.
 
 The GRU temporal encoder is intentionally minimal: v1 freezes untouched nodes and the
@@ -29,18 +36,18 @@ TEMP = 18.0            # soft liquidation sharpness
 # ----------------------------------------------------------------------------- regimes
 def make_regimes():
     """S-C headline: train on two moderate regimes, test on a crisis regime whose feature
-    distributions (deeper loops, thinner liquidity, more karak, slower oracle) lie OUTSIDE
-    the train range -> tests extrapolation of the regime-invariant effective law.
-    S-A probe: oracle_window + lev_med vary across the split."""
+    distributions (deeper loops, thinner liquidity, more karak, wider oracle deviation) lie
+    OUTSIDE the train range -> tests extrapolation of the regime-invariant effective law.
+    S-A probe: oracle_dev_cap + lev_med vary across the split."""
     base = dataclasses.replace(crisis_preset(), n_operators=40)
     train = {
-        "train_A": dataclasses.replace(base, oracle_window=700, lev_med=3.0,
+        "train_A": dataclasses.replace(base, oracle_dev_cap=0.10, lev_med=3.0,
                                        protocol_mean=(0.6, 0.3, 0.1)),
-        "train_B": dataclasses.replace(base, oracle_window=1000, lev_med=3.4,
+        "train_B": dataclasses.replace(base, oracle_dev_cap=0.13, lev_med=3.4,
                                        protocol_mean=(0.55, 0.32, 0.13)),
     }
     test = {
-        "crisis_OOR": dataclasses.replace(base, oracle_window=1600, lev_med=4.5,
+        "crisis_OOR": dataclasses.replace(base, oracle_dev_cap=0.18, lev_med=4.5,
                                           protocol_mean=(0.45, 0.3, 0.25)),
     }
     return train, test
@@ -74,7 +81,7 @@ def build_scenario(regime_id, knobs, seed):
                          math.log10(loss_attr + 1)])
 
     # oracle units = unique (market, lrt) among exposed positions
-    units = {}; unit_W = []; unit_lrt = []; unit_mkt_feat = []; unit_morac_key = []
+    units = {}; unit_dev_cap = []; unit_lrt = []; unit_mkt_feat = []; unit_morac_key = []
     pos_u, pos_seizecap, pos_label, pos_unit, pos_lrtidx, pos_feat = [], [], [], [], [], []
     for p in g.by_type("position"):
         lid = p.static["lrt"]
@@ -83,11 +90,11 @@ def build_scenario(regime_id, knobs, seed):
         mid = p.static["market"]; m = g.nodes[mid]
         key = (mid, lid)
         if key not in units:
-            units[key] = len(unit_W)
-            W = m.static["oracle"]["window"]
+            units[key] = len(unit_dev_cap)
+            devc = m.static["oracle"]["dev_cap"]
             fl = [1.0 if m.flavor == x else 0.0 for x in FLAVORS]
-            unit_W.append(W); unit_lrt.append(lrt_idx[lid])
-            unit_mkt_feat.append(fl + [math.log10(W + 1)]); unit_morac_key.append(mid)
+            unit_dev_cap.append(devc); unit_lrt.append(lrt_idx[lid])
+            unit_mkt_feat.append(fl + [devc]); unit_morac_key.append(mid)
         u = p.features["u_p"]; coll = p.features["collateral_usd"]; debt = p.features["debt_usd"]
         bonus = m.static["liquidation_bonus"]; depth = p.features["looping_depth"]
         seize = min(debt * (1.0 + bonus), coll)
@@ -103,9 +110,9 @@ def build_scenario(regime_id, knobs, seed):
         return None
     return {
         "regime_id": regime_id, "scenario_id": f"{regime_id}#{seed}", "seed": seed,
-        "params": {"oracle_window": knobs.oracle_window, "lev_med": knobs.lev_med},
+        "params": {"oracle_dev_cap": knobs.oracle_dev_cap, "lev_med": knobs.lev_med},
         "nu": nu, "lam_nom": lam_nom, "Q0": Q0, "lrt_feat": lrt_feat,
-        "unit_W": unit_W, "unit_lrt": unit_lrt, "unit_mkt_feat": unit_mkt_feat,
+        "unit_dev_cap": unit_dev_cap, "unit_lrt": unit_lrt, "unit_mkt_feat": unit_mkt_feat,
         "pos_u": pos_u, "pos_seizecap": pos_seizecap, "pos_label": pos_label,
         "pos_unit": pos_unit, "pos_lrtidx": pos_lrtidx, "pos_feat": pos_feat,
     }
@@ -136,10 +143,7 @@ def _build_torch():
             p_lrt = t.tensor(sc["pos_lrtidx"], dtype=t.long)
             p_unit = t.tensor(sc["pos_unit"], dtype=t.long)
             u_lrt = t.tensor(sc["unit_lrt"], dtype=t.long)
-            W = t.tensor(sc["unit_W"]) * m_orac
-            beta = 2.0 / (W + 1.0)
-            nlrt = nu.shape[0]; nunit = W.shape[0]
-            O = t.ones(nunit)
+            dev_cap = t.tensor(sc["unit_dev_cap"]) * m_orac   # nav_dev: m_orac scales the deviation cap
             liqfrac = t.zeros(u.shape[0])
             for _ in range(K_SOFT):
                 Q = Q0.clone()
@@ -147,7 +151,7 @@ def _build_torch():
                 D = 1.0 - t.exp(-Q / lam)
                 pi = (nu * (1.0 - D)).clamp(min=1e-6)
                 pi_u = pi[u_lrt]; nu_u = nu[u_lrt]
-                O = t.minimum(beta * pi_u + (1.0 - beta) * O, nu_u)
+                O = t.maximum(nu_u - dev_cap, pi_u)           # nav_dev: floor ν−δ_max, then decouple
                 underwater = t.sigmoid(TEMP * (u * m_frag - O[p_unit]))
                 liqfrac = t.maximum(liqfrac, underwater)
             return liqfrac
@@ -245,8 +249,8 @@ def train_and_eval(seeds_train=40, seeds_eval=14, epochs=40, lr=5e-3, seed=0, ve
     oor_ids = {s["scenario_id"] for s in oor}
     if tr_ids & in_ids or tr_ids & oor_ids or in_ids & oor_ids:
         leak.append("scenario_id overlap across splits")
-    tr_param_vals = {(s["params"]["oracle_window"], s["params"]["lev_med"]) for s in train}
-    oor_param_vals = {(s["params"]["oracle_window"], s["params"]["lev_med"]) for s in oor}
+    tr_param_vals = {(s["params"]["oracle_dev_cap"], s["params"]["lev_med"]) for s in train}
+    oor_param_vals = {(s["params"]["oracle_dev_cap"], s["params"]["lev_med"]) for s in oor}
     if tr_param_vals & oor_param_vals:
         leak.append(f"held-out params appear in train: {tr_param_vals & oor_param_vals}")
 
@@ -262,7 +266,7 @@ def train_and_eval(seeds_train=40, seeds_eval=14, epochs=40, lr=5e-3, seed=0, ve
         return SoftCascade.run(sc, m_liq, m_orac, m_frag, torch)
 
     def baseline_predict(sc):
-        n_l = len(sc["nu"]); n_u = len(sc["unit_W"]); n_p = len(sc["pos_u"])
+        n_l = len(sc["nu"]); n_u = len(sc["unit_dev_cap"]); n_p = len(sc["pos_u"])
         return SoftCascade.run(sc, torch.ones(n_l), torch.ones(n_u), torch.ones(n_p), torch)
 
     for ep in range(epochs):
@@ -291,7 +295,9 @@ def train_and_eval(seeds_train=40, seeds_eval=14, epochs=40, lr=5e-3, seed=0, ve
 
 
 def run_gnn(args):
-    print("=== GNN-parameterized cascade (DESIGN §8.3) ===")
+    print("=== GNN-parameterized cascade (DESIGN §8.3) — MACHINERY TEST, NOT A RESULT ===")
+    print("    Exercised against an INJECTED law (pase/effective.py): the numbers below are")
+    print("    recovery of a planted signal, NOT evidence of learning real contagion.")
     rep = train_and_eval(epochs=args.epochs, seed=args.seed)
     print("\n=== LEAKAGE CHECK ===")
     print("  PASS — no leakage" if not rep["leakage"] else f"  FAIL: {rep['leakage']}")
@@ -323,8 +329,8 @@ def run_gnn(args):
         print("  -> OVERFITTING SIGNAL: beats baseline IN-regime but NOT out-of-regime. "
               "STOP and rethink before M3 (do NOT proceed).")
     elif beats_oor:
-        print("  -> SHIPS: GNN beats the mechanistic baseline OUT-OF-REGIME (transferable value), "
-              "and the in->out gap is small (no overfitting).")
+        print("  -> MACHINERY-TEST PASS: the apparatus recovered the INJECTED law out-of-regime "
+              "(a planted signal — NOT a real-contagion result). See docs/STRATEGIC_FINDING.md.")
     else:
         print("  -> No clear out-of-regime edge; investigate before proceeding.")
     return 0 if not rep["leakage"] else 1

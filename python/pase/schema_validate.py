@@ -1,4 +1,4 @@
-"""Pure-Python validator for the pase.schema/0.5 event log (DATA_SCHEMA.md).
+"""Pure-Python validator for the pase.schema/0.6 event log (DATA_SCHEMA.md).
 
 Checks envelope, per-event requiredness, enums, ID grammar, and money objects.
 Returns (n_ok, errors). Used by acceptance condition (3).
@@ -79,7 +79,7 @@ def validate_line(errs, line_no, obj):
         if nt == "market":
             _require(errs, line_no, static, MARKET_STATIC_REQ, "market.static")
             orc = static.get("oracle", {})
-            if isinstance(orc, dict) and orc.get("kind") not in {"spot", "nav", "ema", "twap"}:
+            if isinstance(orc, dict) and orc.get("kind") not in {"nav_dev", "nav", "spot", "ema", "twap"}:
                 _err(errs, line_no, f"bad market.oracle.kind {orc.get('kind')!r}")
         if nt in ("vault", "strategy", "lrt") and "collateral_asset" not in static:
             _err(errs, line_no, f"{nt}.static missing collateral_asset")
