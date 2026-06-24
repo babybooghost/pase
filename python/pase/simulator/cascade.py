@@ -49,9 +49,13 @@ def _indices(g: Graph):
 
 
 def run_cascade(g: Graph, knobs: Knobs, slashed_operator: str, f: float,
-                seed: int = 0, collect_trace: bool = False) -> CascadeResult:
+                seed: int = 0, collect_trace: bool = False, eff: dict = None) -> CascadeResult:
     rng = RNG(seed ^ 0x9E3779B1)
     op_vaults, vault_inbound, vault_lrt, positions = _indices(g)
+    # effective-behavior multipliers (pase.effective): nominal = 1.0 (baseline);
+    # true law (labels) or GNN-predicted otherwise.
+    eff = eff or {}
+    m_liq = eff.get("m_liq", {}); m_orac = eff.get("m_orac", {}); m_frag = eff.get("m_frag", {})
 
     # ---- 7.5 seed + security arm (deterministic dollar flow) ----
     psi_O = f
@@ -87,7 +91,8 @@ def run_cascade(g: Graph, knobs: Knobs, slashed_operator: str, f: float,
 
     # ---- price-arm state ----
     Q = {lid: knobs.phi_impulse * loss_attr[lid] for lid in affected}     # 7.6a Q_L(0)
-    lam = {lid: knobs.eta * g.nodes[lid].features.get("dex_liquidity_usd", 1.0) for lid in affected}
+    lam = {lid: knobs.eta * g.nodes[lid].features.get("dex_liquidity_usd", 1.0)
+           * m_liq.get(lid, 1.0) for lid in affected}                     # effective liquidity
     oracle_prev = {}            # (mid,lid) -> prev O ; init O(-1)=1
     twap_hist = defaultdict(list)
     # position mutable state
@@ -123,14 +128,15 @@ def run_cascade(g: Graph, knobs: Knobs, slashed_operator: str, f: float,
                 continue
             mid, lid = key
             cfg = g.nodes[mid].static["oracle"]
-            kind, W = cfg["kind"], cfg.get("window", 50)
+            kind = cfg["kind"]
+            W = cfg.get("window", 50) * m_orac.get(mid, 1.0)        # effective oracle response
             prev = oracle_prev.get(key, 1.0)
             if kind == "spot":
                 o = pi[lid]
             elif kind == "nav":
                 o = nu[lid]
             elif kind == "twap":
-                h = twap_hist[key]; h.append(pi[lid]); h[:] = h[-W:]
+                h = twap_hist[key]; h.append(pi[lid]); h[:] = h[-int(round(W)):]
                 o = sum(h) / len(h)
             else:  # ema
                 beta = 2.0 / (W + 1.0)
@@ -152,7 +158,7 @@ def run_cascade(g: Graph, knobs: Knobs, slashed_operator: str, f: float,
             cf = mstat["close_factor"]
             O_m = O[(mid, lid)]
             HF = (q[p.id] * O_m * LT) / d[p.id]
-            if HF < 1.0:
+            if HF < m_frag.get(p.id, 1.0):        # effective fragility shifts the trigger
                 # 7.6c: repay close_factor*debt, seize at SPOT with bonus — but seizure is
                 # capped by the collateral the position actually holds (remainder = bad debt).
                 intended_repay = cf * d[p.id]

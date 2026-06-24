@@ -255,6 +255,11 @@ def main(argv=None) -> int:
     b.add_argument("--snap", type=int, default=None)
     b.set_defaults(fn=cmd_build)
 
+    gp = sub.add_parser("gnn")
+    gp.add_argument("--epochs", type=int, default=40)
+    gp.add_argument("--seed", type=int, default=0)
+    gp.set_defaults(fn=lambda a: __import__("pase.gnn", fromlist=["run_gnn"]).run_gnn(a))
+
     a = p.parse_args(argv)
     return a.fn(a)
 
