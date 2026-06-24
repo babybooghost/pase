@@ -518,16 +518,28 @@ D_L(k) = 1 − exp( −Q_L(k) / λ_L )            # market discount, convex, ∈
 peg_dev_L(k) = π_L(k) − 1                     # feeds 7.3 lrt stress
 Q_L(0) = φ · loss_attr_L                       # initial panic / redemption impulse
 ```
-**(b) Oracle — per-market smoothing of spot — Decision 4 CRITICAL.** Each market `m`'s
-collateral oracle derives a *reported* price from spot via `market.oracle` (DATA_SCHEMA §3.2):
+**(b) Oracle — a fundamental / NAV feed with a bounded deviation (refined per M4a).** Each
+market `m`'s collateral oracle reports a price for `L`. Real lending oracles (e.g. ezETH's
+Redstone feed) are **fundamental / multi-source feeds largely DECOUPLED from DEX spot**, not
+time-smoothed spot. Model the lending oracle on the **`nav` primitive** with a bounded
+downward deviation:
 ```
-kind="spot": O_m(k) = π_L(k)                                    # no lag → all-or-nothing
-kind="nav" : O_m(k) = ν_L                                       # ignores depeg entirely
-kind="ema" : O_m(k) = β·π_L(k) + (1−β)·O_m(k−1) , β = 2/(W+1)   # lagged
-kind="twap": O_m(k) = mean( π_L(k−W+1 … k) )                    # lagged
-if cap_to_nav: O_m(k) = min( O_m(k) , ν_L )                     # oracle never above NAV
+kind="nav"     : O_m(k) = ν_L                                   # pure fundamental feed (no depeg)
+kind="nav_dev" : O_m(k) = max( ν_L − δ_m(k) , floor_m )         # fundamental feed, BOUNDED deviation
+kind="spot"    : O_m(k) = π_L(k)                                # tracks spot → all-or-nothing
+kind="ema"/"twap": smoothed spot (lagged)                       # COUNTERFACTUAL — not realistic for lending oracles (M4a)
+if cap_to_nav  : O_m(k) = min( O_m(k) , ν_L )
 ```
-`O_m(−1) = 1`. The **spot↔oracle gap** `π_L < O_m` is what bounds the cascade.
+`δ_m(k) ≥ 0` is the oracle's bounded **stress deviation** from NAV (a fundamental-feed
+parameter — e.g. a deviation/manipulation cap), **not** a function of the DEX-spot trough.
+`O_m(−1) = 1`.
+> **Oracle model — refined (M4a finding, ezETH 2024-04-24; see [`M4_INGESTION.md` §6a](./M4_INGESTION.md)).**
+> The real bound came from oracle **decoupling, not lag**: Redstone reported ezETH ≈ **0.93**
+> (≈ NAV − 0.07) while DEX spot hit **0.27**. A spot-smoother (`ema`/`twap`) fed the 0.27 crash
+> would chase it down → near-total liquidation, and does **not** reproduce the incident. The
+> **spot↔oracle gap** still bounds the cascade (M4a cutoff-consistency was consistent with the
+> real ~5–6× cutoff), but its **source is the oracle's decoupling from spot** (a fundamental
+> feed), modelled by `nav` / `nav_dev`. `ema`/`twap`-of-spot are retained only as counterfactuals.
 
 **(c) Liquidation — trigger on ORACLE, impact on SPOT.** Position `p`, collateral `L`,
 quantity `q_p`, debt `d_p`:
